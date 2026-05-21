@@ -1,0 +1,95 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+/* Black = transparent on additive waveguide display */
+html, body {
+  width: 600px;
+  height: 600px;
+  overflow: hidden;
+  background: #000000;
+  color: #ffffff;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+#app {
+  width: 600px;
+  height: 600px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Status bar — dark surface (not black, so it's visible on the display) */
+#status-bar {
+  background: #1C1E21;
+  border-radius: 10px;
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.dot.connected    { background: #00ff88; }
+.dot.disconnected { background: #606070; }
+.dot.error        { background: #ff4466; }
+
+#conn-label {
+  font-size: 14px;
+  color: #B0B3B8;
+}
+
+/* Main area */
+#main {
+  flex: 1;
+  background: #0a0a0f;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.center-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+}
+
+.icon { font-size: 48px; }
+
+.label {
+  font-size: 18px;
+  font-weight: 500;
+  color: #E4E6EB;
+}
+
+/* Analysis display */
+#analysis-state {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+.analysis-text {
+  font-size: 20px;
+  font-weight: 500;
+  color: #ffffff;
+  line-height: 1.4;
+}
+
+.meta-text {
+  font-size: 13px;
+  color: #606070;
+}
+
+.hidden { display: none !important; }

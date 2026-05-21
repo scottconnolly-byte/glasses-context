@@ -1,0 +1,13 @@
+{
+  "name": "glasses-context-bridge",
+  "version": "1.0.0",
+  "description": "WebSocket frame receiver + MCP server giving Claude Code vision through Meta Ray-Ban glasses",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "ws": "^8.18.0"
+  }
+}

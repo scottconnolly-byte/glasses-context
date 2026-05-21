@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=600, height=600, initial-scale=1.0, user-scalable=no">
+  <title>Claude Context</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+
+    <!-- Status bar -->
+    <div id="status-bar">
+      <span id="conn-dot" class="dot disconnected"></span>
+      <span id="conn-label">Connecting…</span>
+    </div>
+
+    <!-- Main content -->
+    <div id="main">
+      <div id="idle-state" class="center-state">
+        <div class="icon">&#128064;</div>
+        <div class="label">Claude is watching</div>
+      </div>
+
+      <div id="analysis-state" class="hidden">
+        <div id="analysis-text" class="analysis-text"></div>
+        <div id="analysis-time" class="meta-text"></div>
+      </div>
+    </div>
+
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
