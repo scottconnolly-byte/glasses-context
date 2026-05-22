@@ -2,14 +2,15 @@
 /**
  * glasses-context bridge + MCP server
  *
- * Two responsibilities:
- *   1. WebSocket server (port 8765) — receives JPEG frames pushed by the iOS FindItApp
- *   2. MCP server (stdio) — exposes see_glasses() and glasses_status() tools to Claude Code
+ * Single HTTP server on port 8765 handles two WebSocket paths:
+ *   /frames  — iOS FindItApp pushes JPEG frames here
+ *   /display — glasses Web App connects here to receive Claude's analysis
  *
- * The iPhone connects outbound to this server, so the Mac's corporate VPN routing
- * (which intercepts outbound private-IP traffic from the Mac) is not a problem.
+ * One cloudflared tunnel covers both paths.
+ * MCP server communicates over stdio with Claude Code.
  */
 
+const http = require('http');
 const { Server } = require('@modelcontextprotocol/sdk/server/index.js');
 const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio.js');
 const {
@@ -23,34 +24,73 @@ const { WebSocketServer } = require('ws');
 let latestFrame = null;       // base64-encoded JPEG
 let latestFrameTime = null;   // ISO timestamp
 let iPhoneConnected = false;
-let connectedClients = 0;
+let frameClientCount = 0;
 
-// ── WebSocket server — receives frames from iOS ──────────────────────────────
-
-const WS_PORT = parseInt(process.env.BRIDGE_PORT || '8765', 10);
-const DISPLAY_PORT = parseInt(process.env.DISPLAY_PORT || '8766', 10);
-
-// If TUNNEL_URL is set (by start-tunnel.sh), log it so the iOS app knows where to connect
-if (process.env.TUNNEL_URL) {
-  log(`Tunnel URL for iOS: ${process.env.TUNNEL_URL}`);
-}
-
-// One WSS handles both paths: /frames (iOS) and /display (glasses web app)
-const wss = new WebSocketServer({ port: WS_PORT });
-
-// Second server for the display app connection (glasses Web App reads Claude's analysis)
-const displayWss = new WebSocketServer({ port: DISPLAY_PORT });
-
-let latestAnalysis = null;    // last Claude analysis text to send to display app
+let latestAnalysis = null;
 const displayClients = new Set();
 
-displayWss.on('connection', (ws) => {
+const WS_PORT = parseInt(process.env.BRIDGE_PORT || '8765', 10);
+
+if (process.env.TUNNEL_URL) {
+  log(`Tunnel URL: ${process.env.TUNNEL_URL}`);
+}
+
+// ── Single HTTP server, two WebSocket paths ──────────────────────────────────
+
+const httpServer = http.createServer((req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/plain' });
+  res.end('glasses-context bridge\n');
+});
+
+const wss = new WebSocketServer({ noServer: true });
+
+httpServer.on('upgrade', (req, socket, head) => {
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    if (req.url === '/frames') {
+      handleFrameClient(ws);
+    } else if (req.url === '/display') {
+      handleDisplayClient(ws);
+    } else {
+      ws.close(1008, 'Unknown path');
+    }
+  });
+});
+
+httpServer.listen(WS_PORT, () => {
+  log(`Listening on port ${WS_PORT} (/frames for iOS, /display for glasses)`);
+});
+
+function handleFrameClient(ws) {
+  iPhoneConnected = true;
+  frameClientCount++;
+  log(`iOS connected (${frameClientCount} client(s))`);
+
+  ws.on('message', (data) => {
+    latestFrame = Buffer.isBuffer(data) ? data.toString('base64') : Buffer.from(data).toString('base64');
+    latestFrameTime = new Date().toISOString();
+  });
+
+  ws.on('close', () => {
+    frameClientCount--;
+    if (frameClientCount === 0) iPhoneConnected = false;
+    log(`iOS disconnected (${frameClientCount} client(s))`);
+  });
+
+  ws.on('error', (err) => log(`Frame client error: ${err.message}`));
+}
+
+function handleDisplayClient(ws) {
   displayClients.add(ws);
+  log(`Display client connected (${displayClients.size} total)`);
   if (latestAnalysis) {
     ws.send(JSON.stringify({ type: 'analysis', text: latestAnalysis }));
   }
-  ws.on('close', () => displayClients.delete(ws));
-});
+  ws.on('close', () => {
+    displayClients.delete(ws);
+    log(`Display client disconnected (${displayClients.size} total)`);
+  });
+  ws.on('error', (err) => log(`Display client error: ${err.message}`));
+}
 
 function broadcastAnalysis(text) {
   latestAnalysis = text;
@@ -59,29 +99,6 @@ function broadcastAnalysis(text) {
     if (client.readyState === 1 /* OPEN */) client.send(msg);
   }
 }
-
-wss.on('connection', (ws, req) => {
-  iPhoneConnected = true;
-  connectedClients++;
-  log(`iOS connected (${connectedClients} client(s))`);
-
-  ws.on('message', (data) => {
-    // data is raw JPEG bytes
-    latestFrame = Buffer.isBuffer(data) ? data.toString('base64') : Buffer.from(data).toString('base64');
-    latestFrameTime = new Date().toISOString();
-  });
-
-  ws.on('close', () => {
-    connectedClients--;
-    if (connectedClients === 0) iPhoneConnected = false;
-    log(`iOS disconnected (${connectedClients} client(s))`);
-  });
-
-  ws.on('error', (err) => log(`WebSocket error: ${err.message}`));
-});
-
-log(`Frame receiver listening on ws://localhost:${WS_PORT}`);
-log(`Display app WebSocket on ws://localhost:${DISPLAY_PORT}`);
 
 // ── MCP server — provides tools to Claude Code ───────────────────────────────
 
@@ -108,12 +125,12 @@ mcpServer.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: 'send_to_glasses',
       description:
-        'Send a text message to display on the Meta Ray-Ban glasses display. ' +
-        'Use this to show Claude\'s analysis, observations, or notes directly in the user\'s field of view.',
+        'Send a short text message to display on the Meta Ray-Ban glasses. ' +
+        'Use this to show Claude\'s analysis or observations directly in the user\'s field of view.',
       inputSchema: {
         type: 'object',
         properties: {
-          text: { type: 'string', description: 'Text to display on the glasses (keep it short — the display is 600x600)' },
+          text: { type: 'string', description: 'Text to display on the glasses (keep it concise)' },
         },
         required: ['text'],
       },
@@ -130,8 +147,8 @@ mcpServer.setRequestHandler(CallToolRequestSchema, async (request) => {
         content: [{
           type: 'text',
           text: iPhoneConnected
-            ? 'Connected but no frame received yet — glasses may not be actively capturing.'
-            : 'Glasses not connected. Open FindItApp on iPhone and start capture.',
+            ? 'Connected but no frame yet — glasses may not be actively capturing.'
+            : 'Glasses not connected. Open FindItApp on iPhone, paste the tunnel URL, and start capture.',
         }],
         isError: true,
       };
@@ -152,8 +169,8 @@ mcpServer.setRequestHandler(CallToolRequestSchema, async (request) => {
           iPhoneConnected,
           hasFrame: latestFrame !== null,
           lastFrameTime: latestFrameTime,
-          wsPort: WS_PORT,
-          displayPort: DISPLAY_PORT,
+          displayClients: displayClients.size,
+          port: WS_PORT,
         }, null, 2),
       }],
     };
@@ -172,7 +189,7 @@ mcpServer.setRequestHandler(CallToolRequestSchema, async (request) => {
 
 const transport = new StdioServerTransport();
 mcpServer.connect(transport).catch((err) => {
-  log(`MCP connection error: ${err.message}`);
+  log(`MCP error: ${err.message}`);
   process.exit(1);
 });
 

@@ -1,4 +1,8 @@
-const DISPLAY_WS = 'ws://' + (new URLSearchParams(location.search).get('host') || 'localhost') + ':8766';
+// Connect to the bridge server's /display path.
+// The wss:// URL is passed as ?ws=wss://xxx.trycloudflare.com/display
+// so the same deployed app works with any tunnel without redeploying.
+const params = new URLSearchParams(location.search);
+const WS_URL = params.get('ws') || 'ws://localhost:8765/display';
 
 const connDot   = document.getElementById('conn-dot');
 const connLabel = document.getElementById('conn-label');
@@ -11,7 +15,7 @@ let ws;
 let reconnectTimer;
 
 function connect() {
-  ws = new WebSocket(DISPLAY_WS);
+  ws = new WebSocket(WS_URL);
 
   ws.onopen = () => {
     connDot.className = 'dot connected';
@@ -22,9 +26,7 @@ function connect() {
   ws.onmessage = (event) => {
     try {
       const msg = JSON.parse(event.data);
-      if (msg.type === 'analysis' && msg.text) {
-        showAnalysis(msg.text);
-      }
+      if (msg.type === 'analysis' && msg.text) showAnalysis(msg.text);
     } catch (_) {}
   };
 
@@ -47,10 +49,9 @@ function showAnalysis(text) {
   analysisTime.textContent = new Date().toLocaleTimeString();
 }
 
-// D-pad: no interactive elements to navigate — just display
+// Back/Escape returns to idle
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' || e.key === 'Backspace') {
-    // Return to idle
     idleState.classList.remove('hidden');
     analysisState.classList.add('hidden');
   }
